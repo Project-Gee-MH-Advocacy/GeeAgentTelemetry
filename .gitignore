@@ -1,0 +1,9 @@
+/build/
+/target/
+/out/
+*.class
+*.jar
+.env
+.aws/
+.idea/
+.DS_Store
