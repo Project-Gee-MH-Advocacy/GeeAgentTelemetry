@@ -1,0 +1,31 @@
+name: Check browser and Java counter contract
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: GeeAgentTelemetry
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: Project-Gee-MH-Advocacy/GeePrivacySafeguards
+          ref: 8fd0738d40212f6768c641a0e3c85fcb3f57c641
+          path: GeePrivacySafeguards
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check browser and Java counter contract
+        working-directory: GeeAgentTelemetry
+        run: bash scripts/check-contract.sh
