@@ -1,5 +1,9 @@
 # GeeAgentTelemetry
 
+**Local verification** · GitHub Actions is disabled across all 12 Project Gee repositories.
+Run `bash scripts/test.sh` and `bash scripts/check-contract.sh`.
+Include your revision, commands and results in the review. Keep Actions disabled until the owner explicitly resumes it.
+
 Every Ask Gee submission counts, even when no reply arrives. This Java library records one start per
 attempt and accepts the first observed ending. A background worker can deliver totals without putting
 network calls in the answer path.
