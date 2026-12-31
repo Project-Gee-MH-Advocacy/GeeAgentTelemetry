@@ -18,28 +18,39 @@ distinct from a reply that reached the reader.
 
 ```mermaid
 flowchart TD
-    accTitle: Attempt counts and independent delivery
-    accDescr: Count every start and the first known ending. A worker sends totals outside the lock.
-    A["Submit once"] --> B["Count started"]
-    B --> C{"Observed ending?"}
-    C -->|First| D["Count one result"]
-    C -->|None or duplicate| E["Keep existing counts"]
-    B -.-> F["Pending totals"]
-    D -.-> F
-    F --> G["Worker takes a batch"]
-    G --> H{"Delivery succeeded?"}
-    H -->|Yes| I["Report sent"]
-    H -->|Uncertain| J["Drop without replay"]
+    accTitle: Keep observed starts even when an ending is missing
+    accDescr: Count a start immediately. Only the first ending adds another count. An independent worker exports deltas and never retries an uncertain batch.
+    A["New submission"] --> B["Count started once"]
+    B --> C{"First known ending?"}
+    C -->|Yes| D["Count that outcome"]
+    C -->|Still waiting| E["Keep the start visible"]
+    C -->|Duplicate| F["Ignore late event"]
+    B -.-> G["Pending deltas"]
+    D -.-> G
+    G --> H["Worker takes a batch"]
+    H --> I{"Sink returned normally?"}
+    I -->|Yes| J["SENT"]
+    I -->|Failure or interruption| K["DROPPED · no replay"]
 ```
 
 [AttemptMetrics](src/main/java/com/projectgee/telemetry/AttemptMetrics.java) keeps lifetime and
 pending counters in memory. Recording touches a short critical section. Delivery runs after releasing the lock.
 The collector retains seven counts in each set and no list of attempts. Callers hold the individual handles.
 
-Create separate collectors for `CLIENT` and `SERVICE`. The former models what the browser observes.
-A reader who sees a local answer, confirms Send and then clears the request produces two client starts,
-one ready result and one cancellation. A service completing the second request records its own start and
-ready result. Adding these populations together would count that request twice.
+Use separate collectors for `CLIENT` and `SERVICE`. Suppose the reader sees local guidance, confirms
+an AI request and clears the view while the service is still checking evidence.
+
+| Observed event | Client increments | Service increments |
+| --- | --- | --- |
+| Local guidance appears | `started`, `ready` | None |
+| Reader confirms Send and the backend accepts the attempt | `started` | `started` |
+| Reader clears the view | `cancelled` | None |
+| Service finishes and the browser discards the late reply | None | `ready` |
+
+The client reports one ready result in two attempts. The service reports one in one. Neither
+collector can establish that the reader saw the late reply. Keep the populations separate.
+A duplicate click adds no start. Showing an accepted clarification finishes the local attempt as
+`ready`. Dismissing that clarification later cannot turn it into a cancellation.
 
 ## 2. Run the tests
 
@@ -123,6 +134,26 @@ Use `batch.counts()` for immutable, nonzero totals keyed by approved labels. Use
 canonical representation. Keep the population separate when choosing a destination. Never include topics,
 question text, visitor or request identifiers, URLs, timestamps or raw exceptions.
 There is no persistence. A restart loses local totals and any unsent batch.
+
+### 4.1 Service totals across batches
+
+The private DEV adapter uses the `GeeRpcFormat` v1 `totals` contract for service deltas.
+It supplies all six operational counters, including zeros, and excludes the optional client rephrase.
+The Java collector itself exposes a sparse map of nonzero counts. Keep the conversion in the adapter.
+
+A batch can contain an ending for a start sent earlier. This example is a valid second batch after
+the previous export already counted one start.
+
+```json
+{
+  "version": 1, "population": "service",
+  "started": 0, "ready": 1, "unavailable": 0,
+  "cancelled": 0, "timed_out": 0, "interrupted": 0
+}
+```
+
+For a controlled test, export immediately after `start()`, then call `finish(READY)` and export again.
+Expect one start across both batches. Use the lifetime snapshot for the closed run.
 
 ## 5. Export and recover
 
