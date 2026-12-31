@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "operational": ["started", "ready", "unavailable", "cancelled", "timed_out", "interrupted"],
+  "optional": ["rephrased"],
+  "attempts": [
+    ["ready"], ["ready"], ["ready"], ["ready"], ["ready"],
+    ["ready", "timed_out"], ["ready", "ready"],
+    ["unavailable", "ready"], ["cancelled", "ready"],
+    ["timed_out", "ready"], ["interrupted", "cancelled"],
+    []
+  ],
+  "rephraseConsent": [false, true, false],
+  "expected": {
+    "started": 12,
+    "ready": 7,
+    "unavailable": 1,
+    "cancelled": 1,
+    "timed_out": 1,
+    "interrupted": 1,
+    "rephrased": 1
+  }
+}

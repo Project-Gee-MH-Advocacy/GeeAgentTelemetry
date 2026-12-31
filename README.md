@@ -51,6 +51,20 @@ The [tests](src/test/java/com/projectgee/telemetry/AttemptMetricsTest.java) use 
 against a reply and a latch to hold delivery open while another thread finishes an attempt.
 The five-second waits bound the tests. They do not set a production deadline.
 
+### 2.1 Check browser and Java compatibility
+
+With Node.js 24 and an adjacent checkout of GeePrivacySafeguards, run the shared
+[version 1 fixture](contract/attempts-v1.json) from this repository.
+
+```bash
+bash scripts/check-contract.sh
+```
+
+Each array starts one browser attempt. Only the first ending counts. An empty array leaves the ending unknown.
+Expect 12 starts, 11 observed endings and one optional rephrase. The [check](scripts/check-contract.mjs)
+rejects extra browser fields and compares the Java observation declarations with the seven allowed labels.
+Run the Java suite separately for runtime behaviour. Neither check contacts a service.
+
 ## 3. Instrument one attempt
 
 Import `com.projectgee.telemetry.AttemptMetrics`. Allocate the collector once for the service lifetime.
