@@ -1,15 +1,18 @@
 # GeeAgentTelemetry
 
-**Local verification** · GitHub Actions is disabled for Project Gee.
-Run `bash scripts/test.sh` and `bash scripts/check-contract.sh`.
-Include your revision, commands and results in the review. Keep Actions disabled until the owner explicitly resumes it.
+[ProjectGee.com](https://projectgee.com/) · [How Gee works](https://projectgee.com/rights/how-it-works) · [Technical documentation](https://github.com/Project-Gee-MH-Advocacy/GeeTechnicalDocumentation#readme) · [Attempt counts](https://github.com/Project-Gee-MH-Advocacy/GeeTechnicalDocumentation/blob/main/examples/GeeAgentTelemetry.md)
 
-Every Ask Gee submission counts, even when no reply arrives. This Java library records one start per
-attempt and accepts the first observed ending. A background worker can deliver totals without putting
-network calls in the answer path.
+Count an attempt as soon as it starts, even if the reply never arrives. This Java 21 library accepts
+only the first observed outcome. Separate client and service collectors keep a successful service call
+distinct from a reply that reached the reader.
 
-[Quickstart](#2-run-the-tests) · [Java example](#3-instrument-one-attempt) ·
+[Run the tests](#2-run-the-tests) · [Java example](#3-instrument-one-attempt) ·
 [Event contract](#4-protect-the-data-boundary) · [Recovery](#5-export-and-recover)
+
+> **Local verification** · Run `bash scripts/test.sh` with JDK 21. The [counter check](#21-check-browser-and-java-compatibility) also needs Node.js 24 and GeePrivacySafeguards.
+>
+> GitHub Actions is paused. Record the revision, commands and results in your review.
+> Keep Actions disabled until the owner explicitly resumes it.
 
 ## 1. Follow an attempt
 
