@@ -80,7 +80,7 @@ var totals = metrics.snapshot();
 
 Here `accepted` is true, `late` is false and the snapshot has one start and one timeout.
 Share the same handle across retries and callbacks. Deduplicate repeated clicks before creating a handle.
-A deliberate **Try again** starts a new attempt. Loading status, editing a preview and typing start none.
+A deliberate **Try again** starts a new attempt. Loading status, editing a selection and typing start none.
 The caller still owns cancellation and suppression of stale answers.
 
 | Event                          | Outcome     | Count when                                          |
