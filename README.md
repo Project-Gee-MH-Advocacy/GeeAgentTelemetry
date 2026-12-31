@@ -1,6 +1,6 @@
 # GeeAgentTelemetry
 
-**Local verification** · GitHub Actions is disabled across all 12 Project Gee repositories.
+**Local verification** · GitHub Actions is disabled for Project Gee.
 Run `bash scripts/test.sh` and `bash scripts/check-contract.sh`.
 Include your revision, commands and results in the review. Keep Actions disabled until the owner explicitly resumes it.
 
@@ -40,7 +40,7 @@ ready result. Adding these populations together would count that request twice.
 
 ## 2. Run the tests
 
-From the repository root, use Bash and the Java Development Kit (JDK) 17. The wrapper targets Java 17,
+From the repository root, use Bash and the Java Development Kit (JDK) 21. The wrapper targets Java 21,
 uses only the standard library and removes its temporary classes on exit.
 
 ```bash

@@ -10,11 +10,17 @@ for tool in javac java mktemp; do
 done
 
 cd "$(dirname "$0")/.."
-javac -version
+release=$(<.java-version)
+compiler=$(javac -version)
+[[ $compiler == "javac $release" || $compiler == "javac $release."* ]] || {
+  printf 'Use JDK %s (found %s)\n' "$release" "$compiler" >&2
+  exit 1
+}
+printf '%s\n' "$compiler"
 classes=$(mktemp -d "${TMPDIR:-/tmp}/GeeAgentTelemetry.XXXXXXXX")
 trap 'rm -rf -- "$classes"' EXIT
 
-javac --release 17 -encoding UTF-8 -Xlint:all -Werror -d "$classes" \
+javac --source "$release" --target "$release" -encoding UTF-8 -Xlint:all -Werror -d "$classes" \
   src/main/java/com/projectgee/telemetry/*.java \
   src/test/java/com/projectgee/telemetry/*.java
 java -ea -cp "$classes" com.projectgee.telemetry.AttemptMetricsTest
