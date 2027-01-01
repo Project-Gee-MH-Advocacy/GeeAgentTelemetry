@@ -23,6 +23,8 @@ public final class AttemptMetricsTest {
 
     public static void main(String[] args) throws Exception {
         closedPopulation();
+        invalidTotals();
+        rephraseOnly();
         firstEndingWins();
         clientAndServiceStaySeparate();
         fieldBoundary();
@@ -53,6 +55,29 @@ public final class AttemptMetricsTest {
         check(client.exportTo(batch -> check(totals.equals(batch), "delta")) == ExportResult.SENT, "sent");
         check(client.snapshot().equals(totals), "export preserves lifetime");
         check(client.exportTo(batch -> fail("empty export")) == ExportResult.EMPTY, "empty");
+    }
+
+    private static void invalidTotals() {
+        for (int i = 0; i < 8; i++) {
+            long[] values = new long[7];
+            if (i == 7) values[6] = 1;
+            else values[i] = -1;
+            try {
+                new Snapshot(i == 7 ? Population.SERVICE : Population.CLIENT, values[0],
+                        values[1], values[2], values[3], values[4], values[5], values[6]);
+                fail("Invalid aggregate accepted at " + i);
+            } catch (IllegalArgumentException expected) {
+                check(expected.getMessage().equals("Invalid aggregate counts"), "reason");
+            }
+        }
+    }
+
+    private static void rephraseOnly() {
+        var client = new AttemptMetrics(Population.CLIENT);
+        check(client.recordRephrase(true), "explicit rephrase");
+        check(client.exportTo(batch -> check(batch.counts().equals(Map.of(Observation.REPHRASED, 1L)),
+                "rephrase without an attempt")) == ExportResult.SENT, "rephrase exported");
+        check(client.exportTo(batch -> fail("duplicate rephrase")) == ExportResult.EMPTY, "drained");
     }
 
     private static void firstEndingWins() {
