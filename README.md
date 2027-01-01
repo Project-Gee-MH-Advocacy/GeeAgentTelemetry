@@ -180,8 +180,9 @@ Show **No observations** for zero starts. Neither measure establishes factual ac
 
 ### 5.1 Read service metrics
 
-A service collector exposes **36 measurements**. Six v1 counts cover starts and outcomes.
-[ServiceMetric](src/main/java/com/projectgee/telemetry/ServiceMetric.java) adds 30 numeric fields.
+A service collector exposes **60 measurements**. Six v1 counts cover starts and outcomes.
+[ServiceMetric](src/main/java/com/projectgee/telemetry/ServiceMetric.java) adds 30 operational
+fields and 24 [pipeline fields](#52-find-a-slow-or-failing-step).
 The client keeps the seven original labels, including the consent-only rephrase.
 
 Use `metrics.serviceMetrics()` for an immutable lifetime view. For a service worker, replace
@@ -209,6 +210,30 @@ The worker takes each window once. It includes the current open count in the nex
 Send results appear in the next nonempty batch. An idle poll never generates its own traffic.
 The final send result can remain local, and a dropped window leaves a gap. Use the lifetime
 view to inspect recent failures. Keep separate collectors for synthetic and live traffic.
+
+### 5.2 Find a slow or failing step
+
+On a service attempt, call `recordStage(stage, result, elapsedNanos)` once per observed step.
+Use the fixed `Stage` and `StageResult` enums. The first ending publishes the readings together,
+even if the start was already sent. Duplicate steps, late calls, negative values and client
+measurements return false. A missing ending leaves only a start. Each handle holds at most
+five steps and two model charges, with no prompts, topics, identifiers or exception text.
+
+| Step | Fields and interpretation |
+| --- | --- |
+| Worker | `WORKER_STARTS` and `WORKER_QUEUE_US` count dispatches that ran and their total wait. `WORKER_REJECTED` counts refused submissions. |
+| Sources | `LOOKUP_SAMPLES` and `LOOKUP_DURATION_US` include each actual read. `LOOKUP_REJECTED` covers empty or invalid evidence. `LOOKUP_ERRORS` includes transient failures before a successful retry. |
+| Draft | `DRAFT_SAMPLES`, `DRAFT_DURATION_US` and `MAX_DRAFT_DURATION_US` track how long drafting took. `DRAFT_INVALID` counts drafts that fail citation or shape checks. `DRAFT_ERRORS` counts exceptions. |
+| Fact check | `CHECK_SAMPLES` and `CHECK_DURATION_US` cover review and proof checks. `CHECK_REJECTED` counts negative verdicts, `CHECK_INVALID_PROOF` missing or inconsistent proof, and `CHECK_ERRORS` exceptions. |
+| Retry and deadline | `LOOKUP_RETRIES` counts second reads. `LOOKUP_TIMEOUTS`, `DRAFT_TIMEOUTS` and `CHECK_TIMEOUTS` count timeouts during those steps. An expiry outside a step still counts in v1. |
+| Model use | `DRAFT_MODEL_CALLS` and `REVIEW_MODEL_CALLS` count calls reported by the adapters. `MODEL_COST_MICRO_USD` sums known charges in millionths of a US dollar. |
+
+Divide total microseconds by the matching sample count. Skip empty intervals. Use the maximum
+for peak draft time. Stopped steps contribute elapsed time without counting as errors.
+Each trusted model adapter calls `recordModelCall(role, costMicroUsd)` once per invocation.
+Use `OptionalInt.of(0)` for a free simulation and `OptionalInt.empty()` for unknown cost.
+One unknown amount suppresses the total for that window and the collector lifetime. A fresh
+window can report cost again. A window without calls has no cost field.
 
 ## 6. Change the contract
 

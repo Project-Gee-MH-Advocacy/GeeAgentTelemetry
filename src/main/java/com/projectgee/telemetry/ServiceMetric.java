@@ -1,10 +1,15 @@
 package com.projectgee.telemetry;
 
 import com.projectgee.telemetry.AttemptMetrics.ExportResult;
+import com.projectgee.telemetry.AttemptMetrics.ModelRole;
 import com.projectgee.telemetry.AttemptMetrics.Outcome;
+import com.projectgee.telemetry.AttemptMetrics.Sample;
+import com.projectgee.telemetry.AttemptMetrics.Stage;
+import com.projectgee.telemetry.AttemptMetrics.StageResult;
 
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -21,11 +26,18 @@ public enum ServiceMetric {
     DURATION_GT_10000_MS,
     EXPORT_SENT, EXPORT_FAILED, EXPORT_INTERRUPTED, EXPORT_BUSY, EXPORT_EMPTY,
     SCHEDULE_REJECTED, SENT_OBSERVATIONS, DROPPED_OBSERVATIONS,
-    EXPORT_DURATION_US, MAX_EXPORT_DURATION_US, MAX_BATCH_SIZE, MAX_PENDING_AGE_US;
+    EXPORT_DURATION_US, MAX_EXPORT_DURATION_US, MAX_BATCH_SIZE, MAX_PENDING_AGE_US,
+    WORKER_STARTS, WORKER_QUEUE_US, WORKER_REJECTED,
+    LOOKUP_SAMPLES, LOOKUP_DURATION_US, LOOKUP_REJECTED, LOOKUP_ERRORS,
+    DRAFT_SAMPLES, DRAFT_DURATION_US, MAX_DRAFT_DURATION_US, DRAFT_INVALID, DRAFT_ERRORS,
+    CHECK_SAMPLES, CHECK_DURATION_US, CHECK_REJECTED, CHECK_INVALID_PROOF, CHECK_ERRORS,
+    LOOKUP_RETRIES, LOOKUP_TIMEOUTS, DRAFT_TIMEOUTS, CHECK_TIMEOUTS,
+    DRAFT_MODEL_CALLS, REVIEW_MODEL_CALLS, MODEL_COST_MICRO_USD;
 
     /** Guarded by the collector lock. No unbounded keys, samples or request references. */
     static final class Window {
         private final EnumMap<ServiceMetric, Long> values = new EnumMap<>(ServiceMetric.class);
+        private boolean missingCharge;
 
         Window(long unresolved) {
             outstanding(unresolved);
@@ -38,6 +50,55 @@ public enum ServiceMetric {
 
         void increment(ServiceMetric metric) {
             values.merge(metric, 1L, Long::sum);
+        }
+
+        void stage(Stage stage, Sample sample) {
+            long micros = TimeUnit.NANOSECONDS.toMicros(sample.nanos());
+            StageResult result = sample.result();
+            switch (stage) {
+                case WORKER -> {
+                    if (result == StageResult.REJECTED) increment(WORKER_REJECTED);
+                    if (result == StageResult.OK) {
+                        increment(WORKER_STARTS);
+                        values.merge(WORKER_QUEUE_US, micros, Long::sum);
+                    }
+                }
+                case LOOKUP, RETRY -> {
+                    increment(LOOKUP_SAMPLES);
+                    values.merge(LOOKUP_DURATION_US, micros, Long::sum);
+                    if (stage == Stage.RETRY) increment(LOOKUP_RETRIES);
+                    if (result == StageResult.INVALID || result == StageResult.REJECTED) increment(LOOKUP_REJECTED);
+                    if (result == StageResult.FAILED) increment(LOOKUP_ERRORS);
+                    if (result == StageResult.TIMED_OUT) increment(LOOKUP_TIMEOUTS);
+                }
+                case DRAFT -> {
+                    increment(DRAFT_SAMPLES);
+                    values.merge(DRAFT_DURATION_US, micros, Long::sum);
+                    values.merge(MAX_DRAFT_DURATION_US, micros, Long::max);
+                    if (result == StageResult.INVALID) increment(DRAFT_INVALID);
+                    if (result == StageResult.FAILED) increment(DRAFT_ERRORS);
+                    if (result == StageResult.TIMED_OUT) increment(DRAFT_TIMEOUTS);
+                }
+                case CHECK -> {
+                    increment(CHECK_SAMPLES);
+                    values.merge(CHECK_DURATION_US, micros, Long::sum);
+                    if (result == StageResult.REJECTED) increment(CHECK_REJECTED);
+                    if (result == StageResult.INVALID) increment(CHECK_INVALID_PROOF);
+                    if (result == StageResult.FAILED) increment(CHECK_ERRORS);
+                    if (result == StageResult.TIMED_OUT) increment(CHECK_TIMEOUTS);
+                }
+            }
+        }
+
+        void modelCall(ModelRole role, OptionalInt cost) {
+            increment(role == ModelRole.DRAFT ? DRAFT_MODEL_CALLS : REVIEW_MODEL_CALLS);
+            if (cost.isEmpty()) {
+                // A partial amount would understate the cost of this window.
+                missingCharge = true;
+                values.remove(MODEL_COST_MICRO_USD);
+            } else if (!missingCharge) {
+                values.merge(MODEL_COST_MICRO_USD, (long) cost.getAsInt(), Long::sum);
+            }
         }
 
         void finish(Outcome outcome, long nanos) {

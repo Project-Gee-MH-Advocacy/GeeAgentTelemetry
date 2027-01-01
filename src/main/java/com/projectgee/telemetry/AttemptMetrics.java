@@ -3,6 +3,7 @@ package com.projectgee.telemetry;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.function.LongSupplier;
 
 /**
@@ -15,6 +16,13 @@ public final class AttemptMetrics {
 
     /** Only observed endings are terminal. Missing results leave the start alone. */
     public enum Outcome { READY, UNAVAILABLE, CANCELLED, TIMED_OUT, INTERRUPTED }
+
+    /** One bounded pipeline per submission. The local read is the only retryable step. */
+    public enum Stage { WORKER, LOOKUP, RETRY, DRAFT, CHECK }
+    public enum StageResult { OK, REJECTED, INVALID, FAILED, TIMED_OUT, STOPPED }
+    public enum ModelRole { DRAFT, REVIEW }
+
+    record Sample(StageResult result, long nanos) {}
 
     /** A rejected or uncertain delivery is never replayed. */
     public enum ExportResult { SENT, EMPTY, BUSY, DROPPED }
@@ -76,9 +84,31 @@ public final class AttemptMetrics {
     public final class Attempt {
         private final long startedAt;
         private Outcome ending;
+        private EnumMap<Stage, Sample> stages;
+        private EnumMap<ModelRole, OptionalInt> charges;
 
         private Attempt(long startedAt) {
             this.startedAt = startedAt;
+        }
+
+        /** Hold at most one measurement per step. Publish only with the winning ending. */
+        public boolean recordStage(Stage stage, StageResult result, long elapsedNanos) {
+            synchronized (lock) {
+                if (population != Population.SERVICE || ending != null || stage == null
+                        || result == null || elapsedNanos < 0) return false;
+                if (stages == null) stages = new EnumMap<>(Stage.class);
+                return stages.putIfAbsent(stage, new Sample(result, elapsedNanos)) == null;
+            }
+        }
+
+        /** Called by a trusted model adapter. An empty amount means the charge is unknown. */
+        public boolean recordModelCall(ModelRole role, OptionalInt costMicroUsd) {
+            synchronized (lock) {
+                if (population != Population.SERVICE || ending != null || role == null
+                        || costMicroUsd == null || costMicroUsd.orElse(0) < 0) return false;
+                if (charges == null) charges = new EnumMap<>(ModelRole.class);
+                return charges.putIfAbsent(role, costMicroUsd) == null;
+            }
         }
 
         /**
@@ -100,6 +130,16 @@ public final class AttemptMetrics {
                     outstanding(unresolved - 1);
                     operations.finish(outcome, elapsed);
                     window.finish(outcome, elapsed);
+                    if (stages != null) {
+                        stages.forEach(operations::stage);
+                        stages.forEach(window::stage);
+                        stages = null;
+                    }
+                    if (charges != null) {
+                        charges.forEach(operations::modelCall);
+                        charges.forEach(window::modelCall);
+                        charges = null;
+                    }
                 }
                 ending = outcome;
                 lifetime.finish(outcome);
