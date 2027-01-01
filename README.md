@@ -1,6 +1,6 @@
 # GeeAgentTelemetry
 
-[ProjectGee.com](https://projectgee.com/) · [How Gee works](https://projectgee.com/rights/how-it-works) · [Technical documentation](https://github.com/Project-Gee-MH-Advocacy/GeeTechnicalDocumentation#readme) · [Attempt counts](https://github.com/Project-Gee-MH-Advocacy/GeeTechnicalDocumentation/blob/main/examples/GeeAgentTelemetry.md)
+[ProjectGee.com](https://projectgee.com/) · [How Gee works](https://projectgee.com/rights/how-it-works) · [Technical documentation](https://github.com/Project-Gee-MH-Advocacy/GeeTechnicalDocumentation#readme) · [Attempt counts](https://github.com/Project-Gee-MH-Advocacy/GeeTechnicalDocumentation/blob/main/documentation/examples/GeeAgentTelemetry.md)
 
 Count an attempt as soon as it starts, even if the reply never arrives. This Java 21 library accepts
 only the first observed outcome. Separate client and service collectors keep a successful service call
@@ -237,8 +237,8 @@ window can report cost again. A window without calls has no cost field.
 
 ## 6. Change the contract
 
-Follow the [attempt contract](https://github.com/Project-Gee-MH-Advocacy/GeeTechnicalDocumentation/blob/main/examples/GeeAgentTelemetry.md)
-and [engineering standards](https://github.com/Project-Gee-MH-Advocacy/GeeTechnicalDocumentation/blob/main/standards/engineering.md).
+Follow the [attempt contract](https://github.com/Project-Gee-MH-Advocacy/GeeTechnicalDocumentation/blob/main/documentation/examples/GeeAgentTelemetry.md)
+and [engineering standards](https://github.com/Project-Gee-MH-Advocacy/GeeTechnicalDocumentation/blob/main/documentation/standards/engineering.md).
 For a new outcome, update the vocabulary, both counter sets and the first-ending tests together.
 For incompatible labels, version the boundary and test both readers before switching producers.
 If a release drops valid observations, restore the last verified consumer and producer pair,
