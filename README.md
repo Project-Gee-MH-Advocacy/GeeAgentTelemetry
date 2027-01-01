@@ -42,12 +42,18 @@ Only callers hold individual handles. The collector keeps no list of attempts or
 Use separate collectors for `CLIENT` and `SERVICE`. Suppose the reader sees local guidance, confirms
 an AI request and clears the view while the service is still checking evidence.
 
-| Observed event | Client increments | Service increments |
-| --- | --- | --- |
-| Local guidance appears | `started`, `ready` | None |
-| Reader confirms Send and the backend accepts the attempt | `started` | `started` |
-| Reader clears the view | `cancelled` | None |
-| Service finishes and the browser discards the late reply | None | `ready` |
+- **Observed event** — Local guidance appears
+  - **Client increments** — `started`, `ready`
+  - **Service increments** — None
+- **Observed event** — Reader confirms Send and the backend accepts the attempt
+  - **Client increments** — `started`
+  - **Service increments** — `started`
+- **Observed event** — Reader clears the view
+  - **Client increments** — `cancelled`
+  - **Service increments** — None
+- **Observed event** — Service finishes and the browser discards the late reply
+  - **Client increments** — None
+  - **Service increments** — `ready`
 
 The client reports one ready result in two attempts. The service reports one in one. Neither
 collector can establish that the reader saw the late reply. Keep the populations separate.
@@ -103,15 +109,27 @@ Share the same handle across retries and callbacks. Deduplicate repeated clicks 
 A deliberate **Try again** starts a new attempt. Loading status, editing a selection and typing start none.
 The caller still owns cancellation and suppression of stale answers.
 
-| Event                          | Outcome     | Count when                                          |
-| ------------------------------ | ----------- | --------------------------------------------------- |
-| Submission                     | started     | Before routing, validation or network work          |
-| Accepted answer                | ready       | Includes an accepted local clarification            |
-| Validation or evidence failure | unavailable | The current request cannot produce a checked result |
-| Clear or replace               | cancelled   | Pending work becomes obsolete                       |
-| Deadline                       | timed_out   | The deadline wins the race with the reply           |
-| Connection or session loss     | interrupted | An interruption is observed                         |
-| Deliberate wording change      | rephrased   | Client only, after explicit opt-in                  |
+- **Event** — Submission
+  - **Outcome** — started
+  - **Count when** — Before routing, validation or network work
+- **Event** — Accepted answer
+  - **Outcome** — ready
+  - **Count when** — Includes an accepted local clarification
+- **Event** — Validation or evidence failure
+  - **Outcome** — unavailable
+  - **Count when** — The current request cannot produce a checked result
+- **Event** — Clear or replace
+  - **Outcome** — cancelled
+  - **Count when** — Pending work becomes obsolete
+- **Event** — Deadline
+  - **Outcome** — timed_out
+  - **Count when** — The deadline wins the race with the reply
+- **Event** — Connection or session loss
+  - **Outcome** — interrupted
+  - **Count when** — An interruption is observed
+- **Event** — Deliberate wording change
+  - **Outcome** — rephrased
+  - **Count when** — Client only, after explicit opt-in
 
 An unknown ending leaves the start visible. `finish(null)` returns false and keeps the handle open.
 `recordRephrase(true)` changes only the optional count on a client collector.
@@ -163,12 +181,18 @@ Call `metrics.exportTo(sink)` from a **separate worker** with its own bounded tr
 It invokes the supplied sink synchronously. The integrating service provides scheduling, deadlines and
 the destination. A null sink is a configuration error and leaves pending counts untouched.
 
-| Result  | Meaning                                               | Action                                       |
-| ------- | ----------------------------------------------------- | -------------------------------------------- |
-| SENT    | Sink returned normally                                | Continue the normal schedule                 |
-| EMPTY   | No counts since the last batch                        | No delivery needed                           |
-| BUSY    | Another export is in progress                         | Check its deadline if the condition persists |
-| DROPPED | Sink failed or was interrupted after taking the batch | Record a gap and resume with fresh counts    |
+- **Result** — SENT
+  - **Meaning** — Sink returned normally
+  - **Action** — Continue the normal schedule
+- **Result** — EMPTY
+  - **Meaning** — No counts since the last batch
+  - **Action** — No delivery needed
+- **Result** — BUSY
+  - **Meaning** — Another export is in progress
+  - **Action** — Check its deadline if the condition persists
+- **Result** — DROPPED
+  - **Meaning** — Sink failed or was interrupted after taking the batch
+  - **Action** — Record a gap and resume with fresh counts
 
 New increments remain pending during delivery. On interruption the exporting thread keeps its interrupt flag.
 Never resend an uncertain batch or repeat the original request. Inspect the worker result and compare with a
@@ -190,16 +214,22 @@ Use `metrics.serviceMetrics()` for an immutable lifetime view. For a service wor
 The callback receives a v1 snapshot and a separate immutable map for the same window.
 Keep the map out of v1 labels and RPC totals. No network call or cloud resource is required.
 
-| Fields | What to read |
-| --- | --- |
-| `UNRESOLVED`, `PEAK_UNRESOLVED` | Starts without an observed end at the cut and the high point since the last cut. An abandoned start can remain open. Use the latest value and maximum respectively. |
-| `DUPLICATE_ENDINGS`, `CONFLICTING_ENDINGS` | Late callbacks matching or disagreeing with the winner. Neither adds an outcome or duration. |
-| `MIN_DURATION_US`, `MAX_DURATION_US` | Fastest and slowest first endings. Use minimum and maximum across windows. |
-| `READY_DURATION_US`, `UNAVAILABLE_DURATION_US`, `CANCELLED_DURATION_US`, `TIMED_OUT_DURATION_US`, `INTERRUPTED_DURATION_US` | Add elapsed microseconds by outcome. Divide by the matching outcome count for a mean. |
-| Seven `DURATION_*` bands | One count per first ending. Upper limits are 100, 250, 500, 1,000, 5,000 and 10,000 ms inclusive, then overflow. Sum each band across workers before finding percentile bounds. |
-| `EXPORT_SENT`, `EXPORT_FAILED`, `EXPORT_INTERRUPTED`, `EXPORT_BUSY`, `EXPORT_EMPTY`, `SCHEDULE_REJECTED` | Successful sends, exceptions, interrupted sends, overlaps, idle polls and refused task submissions. Call `recordScheduleRejection()` once when the executor refuses a flush. |
-| `SENT_OBSERVATIONS`, `DROPPED_OBSERVATIONS`, `MAX_BATCH_SIZE` | Sum counts handed off or discarded after uncertain delivery. Each start and each ending is one observation. Take the largest batch size. |
-| `EXPORT_DURATION_US`, `MAX_EXPORT_DURATION_US`, `MAX_PENDING_AGE_US` | Total and longest send time including failures, and longest wait from first pending observation to detachment. Use the maximum for both peaks. |
+- **Fields** — `UNRESOLVED`, `PEAK_UNRESOLVED`
+  - **What to read** — Starts without an observed end at the cut and the high point since the last cut. An abandoned start can remain open. Use the latest value and maximum respectively.
+- **Fields** — `DUPLICATE_ENDINGS`, `CONFLICTING_ENDINGS`
+  - **What to read** — Late callbacks matching or disagreeing with the winner. Neither adds an outcome or duration.
+- **Fields** — `MIN_DURATION_US`, `MAX_DURATION_US`
+  - **What to read** — Fastest and slowest first endings. Use minimum and maximum across windows.
+- **Fields** — `READY_DURATION_US`, `UNAVAILABLE_DURATION_US`, `CANCELLED_DURATION_US`, `TIMED_OUT_DURATION_US`, `INTERRUPTED_DURATION_US`
+  - **What to read** — Add elapsed microseconds by outcome. Divide by the matching outcome count for a mean.
+- **Fields** — Seven `DURATION_*` bands
+  - **What to read** — One count per first ending. Upper limits are 100, 250, 500, 1,000, 5,000 and 10,000 ms inclusive, then overflow. Sum each band across workers before finding percentile bounds.
+- **Fields** — `EXPORT_SENT`, `EXPORT_FAILED`, `EXPORT_INTERRUPTED`, `EXPORT_BUSY`, `EXPORT_EMPTY`, `SCHEDULE_REJECTED`
+  - **What to read** — Successful sends, exceptions, interrupted sends, overlaps, idle polls and refused task submissions. Call `recordScheduleRejection()` once when the executor refuses a flush.
+- **Fields** — `SENT_OBSERVATIONS`, `DROPPED_OBSERVATIONS`, `MAX_BATCH_SIZE`
+  - **What to read** — Sum counts handed off or discarded after uncertain delivery. Each start and each ending is one observation. Take the largest batch size.
+- **Fields** — `EXPORT_DURATION_US`, `MAX_EXPORT_DURATION_US`, `MAX_PENDING_AGE_US`
+  - **What to read** — Total and longest send time including failures, and longest wait from first pending observation to detachment. Use the maximum for both peaks.
 
 For example, divide the sum of the two bands above 5 seconds by the sum of all seven bands
 to find the slow share. With no endings the share is unknown. Within a received window,
@@ -219,14 +249,18 @@ even if the start was already sent. Duplicate steps, late calls, negative values
 measurements return false. A missing ending leaves only a start. Each handle holds at most
 five steps and two model charges, with no prompts, topics, identifiers or exception text.
 
-| Step | Fields and interpretation |
-| --- | --- |
-| Worker | `WORKER_STARTS` and `WORKER_QUEUE_US` count dispatches that ran and their total wait. `WORKER_REJECTED` counts refused submissions. |
-| Sources | `LOOKUP_SAMPLES` and `LOOKUP_DURATION_US` include each actual read. `LOOKUP_REJECTED` covers empty or invalid evidence. `LOOKUP_ERRORS` includes transient failures before a successful retry. |
-| Draft | `DRAFT_SAMPLES`, `DRAFT_DURATION_US` and `MAX_DRAFT_DURATION_US` track how long drafting took. `DRAFT_INVALID` counts drafts that fail citation or shape checks. `DRAFT_ERRORS` counts exceptions. |
-| Fact check | `CHECK_SAMPLES` and `CHECK_DURATION_US` cover review and proof checks. `CHECK_REJECTED` counts negative verdicts, `CHECK_INVALID_PROOF` missing or inconsistent proof, and `CHECK_ERRORS` exceptions. |
-| Retry and deadline | `LOOKUP_RETRIES` counts second reads. `LOOKUP_TIMEOUTS`, `DRAFT_TIMEOUTS` and `CHECK_TIMEOUTS` count timeouts during those steps. An expiry outside a step still counts in v1. |
-| Model use | `DRAFT_MODEL_CALLS` and `REVIEW_MODEL_CALLS` count calls reported by the adapters. `MODEL_COST_MICRO_USD` sums known charges in millionths of a US dollar. |
+- **Step** — Worker
+  - **Fields and interpretation** — `WORKER_STARTS` and `WORKER_QUEUE_US` count dispatches that ran and their total wait. `WORKER_REJECTED` counts refused submissions.
+- **Step** — Sources
+  - **Fields and interpretation** — `LOOKUP_SAMPLES` and `LOOKUP_DURATION_US` include each actual read. `LOOKUP_REJECTED` covers empty or invalid evidence. `LOOKUP_ERRORS` includes transient failures before a successful retry.
+- **Step** — Draft
+  - **Fields and interpretation** — `DRAFT_SAMPLES`, `DRAFT_DURATION_US` and `MAX_DRAFT_DURATION_US` track how long drafting took. `DRAFT_INVALID` counts drafts that fail citation or shape checks. `DRAFT_ERRORS` counts exceptions.
+- **Step** — Fact check
+  - **Fields and interpretation** — `CHECK_SAMPLES` and `CHECK_DURATION_US` cover review and proof checks. `CHECK_REJECTED` counts negative verdicts, `CHECK_INVALID_PROOF` missing or inconsistent proof, and `CHECK_ERRORS` exceptions.
+- **Step** — Retry and deadline
+  - **Fields and interpretation** — `LOOKUP_RETRIES` counts second reads. `LOOKUP_TIMEOUTS`, `DRAFT_TIMEOUTS` and `CHECK_TIMEOUTS` count timeouts during those steps. An expiry outside a step still counts in v1.
+- **Step** — Model use
+  - **Fields and interpretation** — `DRAFT_MODEL_CALLS` and `REVIEW_MODEL_CALLS` count calls reported by the adapters. `MODEL_COST_MICRO_USD` sums known charges in millionths of a US dollar.
 
 Divide total microseconds by the matching sample count. Skip empty intervals. Use the maximum
 for peak draft time. Stopped steps contribute elapsed time without counting as errors.
