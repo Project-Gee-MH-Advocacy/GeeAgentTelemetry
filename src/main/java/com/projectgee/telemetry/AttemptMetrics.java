@@ -3,7 +3,7 @@ package com.projectgee.telemetry;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
 
 /**
  * Process-local attempt counts for a single population. A collector retains no attempt
@@ -26,6 +26,12 @@ public final class AttemptMetrics {
     @FunctionalInterface
     public interface Sink {
         void send(Snapshot batch) throws Exception;
+    }
+
+    /** Receives a service delta and its matching aggregate measurements in one callback. */
+    @FunctionalInterface
+    public interface ServiceSink {
+        void send(Snapshot batch, Map<ServiceMetric, Long> measurements) throws Exception;
     }
 
     /** Immutable counts. A batch may contain a result whose start was in an earlier batch. */
@@ -68,9 +74,12 @@ public final class AttemptMetrics {
 
     /** The caller shares one handle across every retry and callback for a submission. */
     public final class Attempt {
-        private boolean finished;
+        private final long startedAt;
+        private Outcome ending;
 
-        private Attempt() {}
+        private Attempt(long startedAt) {
+            this.startedAt = startedAt;
+        }
 
         /**
          * Return true for the first non-null observed ending, false for duplicates or
@@ -78,10 +87,21 @@ public final class AttemptMetrics {
          */
         public boolean finish(Outcome outcome) {
             synchronized (lock) {
-                if (finished || outcome == null) {
+                if (outcome == null) {
                     return false;
                 }
-                finished = true;
+                if (ending != null) {
+                    increment(ending == outcome
+                            ? ServiceMetric.DUPLICATE_ENDINGS : ServiceMetric.CONFLICTING_ENDINGS);
+                    return false;
+                }
+                if (population == Population.SERVICE) {
+                    long elapsed = observationTime() - startedAt;
+                    outstanding(unresolved - 1);
+                    operations.finish(outcome, elapsed);
+                    window.finish(outcome, elapsed);
+                }
+                ending = outcome;
                 lifetime.finish(outcome);
                 pending.finish(outcome);
                 return true;
@@ -118,19 +138,59 @@ public final class AttemptMetrics {
     private final Object lock = new Object();
     private final Counts lifetime = new Counts();
     private Counts pending = new Counts();
-    private final AtomicBoolean exporting = new AtomicBoolean();
+    private boolean exporting;
+    private final LongSupplier nanoTime;
+    private final ServiceMetric.Window operations;
+    private ServiceMetric.Window window;
+    private long unresolved;
+    private long pendingSince;
+    private boolean pendingEmpty = true;
 
     /** Create one collector per population. A null population is a configuration error. */
     public AttemptMetrics(Population population) {
+        this(population, System::nanoTime);
+    }
+
+    AttemptMetrics(Population population, LongSupplier nanoTime) {
         this.population = Objects.requireNonNull(population, "population");
+        this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
+        operations = population == Population.SERVICE ? new ServiceMetric.Window(0) : null;
+        window = population == Population.SERVICE ? new ServiceMetric.Window(0) : null;
+    }
+
+    private long observationTime() {
+        long now = nanoTime.getAsLong();
+        if (pendingEmpty) {
+            pendingSince = now;
+            pendingEmpty = false;
+        }
+        return now;
+    }
+
+    private void outstanding(long count) {
+        unresolved = count;
+        operations.outstanding(count);
+        window.outstanding(count);
+    }
+
+    private void increment(ServiceMetric metric) {
+        if (population == Population.SERVICE) {
+            operations.increment(metric);
+            window.increment(metric);
+        }
     }
 
     /** Count a submission before validation, routing or remote work. Performs no I/O. */
     public Attempt start() {
         synchronized (lock) {
+            long startedAt = 0;
+            if (population == Population.SERVICE) {
+                startedAt = observationTime();
+                outstanding(unresolved + 1);
+            }
             lifetime.started++;
             pending.started++;
-            return new Attempt();
+            return new Attempt(startedAt);
         }
     }
 
@@ -153,6 +213,20 @@ public final class AttemptMetrics {
         }
     }
 
+    /** Immutable, sparse lifetime readings. Clients collect no service measurements. */
+    public Map<ServiceMetric, Long> serviceMetrics() {
+        synchronized (lock) {
+            return population == Population.SERVICE ? operations.snapshot() : Map.of();
+        }
+    }
+
+    /** Record a refused flush submission without retaining a task or an exception. */
+    public void recordScheduleRejection() {
+        synchronized (lock) {
+            increment(ServiceMetric.SCHEDULE_REJECTED);
+        }
+    }
+
     /**
      * Send a non-empty delta at most once. Schedule this on a separate worker.
      * Concurrent exports return BUSY. A failure discards only the detached batch,
@@ -160,30 +234,67 @@ public final class AttemptMetrics {
      */
     public ExportResult exportTo(Sink sink) {
         Objects.requireNonNull(sink, "sink");
-        if (!exporting.compareAndSet(false, true)) {
-            return ExportResult.BUSY;
+        return export((batch, ignored) -> sink.send(batch));
+    }
+
+    /**
+     * Use instead of exportTo for a service worker. Delivery statistics travel with the
+     * next nonempty batch, so observing an export can never trigger another export.
+     */
+    public ExportResult exportServiceTo(ServiceSink sink) {
+        Objects.requireNonNull(sink, "sink");
+        if (population != Population.SERVICE) {
+            throw new IllegalStateException("Service collector required");
         }
+        return export(sink);
+    }
+
+    private ExportResult export(ServiceSink sink) {
+        Snapshot batch;
+        ServiceMetric.Window detached;
+        long before = 0;
+        long age = 0;
+        synchronized (lock) {
+            if (exporting) {
+                increment(ServiceMetric.EXPORT_BUSY);
+                return ExportResult.BUSY;
+            }
+            batch = pending.snapshot(population);
+            if (batch.isEmpty()) {
+                increment(ServiceMetric.EXPORT_EMPTY);
+                return ExportResult.EMPTY;
+            }
+            detached = window;
+            if (population == Population.SERVICE) {
+                before = nanoTime.getAsLong();
+                age = before - pendingSince;
+                window = new ServiceMetric.Window(unresolved);
+                pendingEmpty = true;
+            }
+            pending = new Counts();
+            exporting = true;
+        }
+        ExportResult result = ExportResult.DROPPED;
+        boolean interrupted = false;
         try {
-            Snapshot batch;
-            synchronized (lock) {
-                batch = pending.snapshot(population);
-                if (batch.isEmpty()) {
-                    return ExportResult.EMPTY;
-                }
-                pending = new Counts();
-            }
-            try {
-                sink.send(batch);
-                return ExportResult.SENT;
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                return ExportResult.DROPPED;
-            } catch (Exception failure) {
-                // Delivery may already have happened. Never log a transport payload.
-                return ExportResult.DROPPED;
-            }
+            sink.send(batch, detached == null ? Map.of() : detached.snapshot());
+            result = ExportResult.SENT;
+        } catch (InterruptedException failure) {
+            interrupted = true;
+            Thread.currentThread().interrupt();
+        } catch (Exception failure) {
+            // Delivery may already have happened. Never log a transport payload.
         } finally {
-            exporting.set(false);
+            long elapsed = population == Population.SERVICE ? nanoTime.getAsLong() - before : 0;
+            synchronized (lock) {
+                exporting = false;
+                if (population == Population.SERVICE) {
+                    long size = batch.started() + batch.observed();
+                    operations.delivery(result, interrupted, size, age, elapsed);
+                    window.delivery(result, interrupted, size, age, elapsed);
+                }
+            }
         }
+        return result;
     }
 }
