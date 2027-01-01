@@ -6,8 +6,9 @@ Count an attempt as soon as it starts, even if the reply never arrives. This Jav
 only the first observed outcome. Separate client and service collectors keep a successful service call
 distinct from a reply that reached the reader.
 
-[Run the tests](#2-run-the-tests) · [Java example](#3-instrument-one-attempt) ·
-[Event contract](#4-protect-the-data-boundary) · [Recovery](#5-export-and-recover)
+[Follow an attempt](#1-follow-an-attempt) · [Run the tests](#2-run-the-tests) ·
+[Java example](#3-instrument-one-attempt) · [Allowed fields](#4-protect-the-data-boundary) ·
+[Export and recover](#5-export-and-recover) · [Change the contract](#6-change-the-contract)
 
 > **Local verification** · Run `bash scripts/test.sh` with JDK 21. The [counter check](#21-check-browser-and-java-compatibility) also needs Node.js 24 and GeePrivacySafeguards.
 >
