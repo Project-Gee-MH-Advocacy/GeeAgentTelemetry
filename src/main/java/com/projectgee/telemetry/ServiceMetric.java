@@ -55,39 +55,42 @@ public enum ServiceMetric {
         void stage(Stage stage, Sample sample) {
             long micros = TimeUnit.NANOSECONDS.toMicros(sample.nanos());
             StageResult result = sample.result();
-            switch (stage) {
+            // Only a worker that actually started has a queue duration.
+            if (stage == Stage.WORKER && result != StageResult.OK) {
+                if (result == StageResult.REJECTED) increment(WORKER_REJECTED);
+                return;
+            }
+            ServiceMetric duration = switch (stage) {
                 case WORKER -> {
-                    if (result == StageResult.REJECTED) increment(WORKER_REJECTED);
-                    if (result == StageResult.OK) {
-                        increment(WORKER_STARTS);
-                        values.merge(WORKER_QUEUE_US, micros, Long::sum);
-                    }
+                    increment(WORKER_STARTS);
+                    yield WORKER_QUEUE_US;
                 }
                 case LOOKUP, RETRY -> {
                     increment(LOOKUP_SAMPLES);
-                    values.merge(LOOKUP_DURATION_US, micros, Long::sum);
                     if (stage == Stage.RETRY) increment(LOOKUP_RETRIES);
                     if (result == StageResult.INVALID || result == StageResult.REJECTED) increment(LOOKUP_REJECTED);
                     if (result == StageResult.FAILED) increment(LOOKUP_ERRORS);
                     if (result == StageResult.TIMED_OUT) increment(LOOKUP_TIMEOUTS);
+                    yield LOOKUP_DURATION_US;
                 }
                 case DRAFT -> {
                     increment(DRAFT_SAMPLES);
-                    values.merge(DRAFT_DURATION_US, micros, Long::sum);
                     values.merge(MAX_DRAFT_DURATION_US, micros, Long::max);
                     if (result == StageResult.INVALID) increment(DRAFT_INVALID);
                     if (result == StageResult.FAILED) increment(DRAFT_ERRORS);
                     if (result == StageResult.TIMED_OUT) increment(DRAFT_TIMEOUTS);
+                    yield DRAFT_DURATION_US;
                 }
                 case CHECK -> {
                     increment(CHECK_SAMPLES);
-                    values.merge(CHECK_DURATION_US, micros, Long::sum);
                     if (result == StageResult.REJECTED) increment(CHECK_REJECTED);
                     if (result == StageResult.INVALID) increment(CHECK_INVALID_PROOF);
                     if (result == StageResult.FAILED) increment(CHECK_ERRORS);
                     if (result == StageResult.TIMED_OUT) increment(CHECK_TIMEOUTS);
+                    yield CHECK_DURATION_US;
                 }
-            }
+            };
+            values.merge(duration, micros, Long::sum);
         }
 
         void modelCall(ModelRole role, OptionalInt cost) {
