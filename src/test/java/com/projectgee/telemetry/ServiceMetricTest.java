@@ -208,6 +208,10 @@ final class ServiceMetricTest {
             assert data.get(CHECK_INVALID_PROOF) == 1 && data.get(CHECK_TIMEOUTS) == 1;
             assert data.get(CHECK_ERRORS) == 1 && data.get(DRAFT_ERRORS) == 1;
             assert data.get(WORKER_REJECTED) == 1 && data.get(MAX_DRAFT_DURATION_US) == 1;
+            assert data.get(WORKER_STARTS) == 1 && data.get(WORKER_QUEUE_US) == 1;
+            assert data.get(LOOKUP_SAMPLES) == 12 && data.get(LOOKUP_DURATION_US) == 12;
+            assert data.get(DRAFT_SAMPLES) == 6 && data.get(DRAFT_DURATION_US) == 6;
+            assert data.get(CHECK_SAMPLES) == 6 && data.get(CHECK_DURATION_US) == 6;
         }) == ExportResult.SENT;
         assert metrics.serviceMetrics().get(MAX_DRAFT_DURATION_US) == 9;
         seen.retainAll(EnumSet.range(WORKER_STARTS, MODEL_COST_MICRO_USD));
