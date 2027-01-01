@@ -36,7 +36,8 @@ flowchart TD
 
 [AttemptMetrics](src/main/java/com/projectgee/telemetry/AttemptMetrics.java) keeps lifetime and
 pending counters in memory. Recording touches a short critical section. Delivery runs after releasing the lock.
-The collector retains seven counts in each set and no list of attempts. Callers hold the individual handles.
+Both populations keep the v1 counts. Service collectors also track [work, latency and export health](#51-read-service-metrics).
+Only callers hold individual handles. The collector keeps no list of attempts or timing samples.
 
 Use separate collectors for `CLIENT` and `SERVICE`. Suppose the reader sees local guidance, confirms
 an AI request and clears the view while the service is still checking evidence.
@@ -176,6 +177,38 @@ lifetime snapshot before diagnosing a gap. A start and its result can be deliver
 For a closed run of 12 starts, seven ready results, four other known endings and one unknown ending,
 `observed()` returns 11. Observed coverage is 91.7% and the ready share is 58.3%.
 Show **No observations** for zero starts. Neither measure establishes factual accuracy or delivery coverage.
+
+### 5.1 Read service metrics
+
+A service collector exposes **36 measurements**. Six v1 counts cover starts and outcomes.
+[ServiceMetric](src/main/java/com/projectgee/telemetry/ServiceMetric.java) adds 30 numeric fields.
+The client keeps the seven original labels, including the consent-only rephrase.
+
+Use `metrics.serviceMetrics()` for an immutable lifetime view. For a service worker, replace
+`exportTo` with `exportServiceTo((batch, readings) -> ...)`. They drain the same pending counts.
+The callback receives a v1 snapshot and a separate immutable map for the same window.
+Keep the map out of v1 labels and RPC totals. No network call or cloud resource is required.
+
+| Fields | What to read |
+| --- | --- |
+| `UNRESOLVED`, `PEAK_UNRESOLVED` | Starts without an observed end at the cut and the high point since the last cut. An abandoned start can remain open. Use the latest value and maximum respectively. |
+| `DUPLICATE_ENDINGS`, `CONFLICTING_ENDINGS` | Late callbacks matching or disagreeing with the winner. Neither adds an outcome or duration. |
+| `MIN_DURATION_US`, `MAX_DURATION_US` | Fastest and slowest first endings. Use minimum and maximum across windows. |
+| `READY_DURATION_US`, `UNAVAILABLE_DURATION_US`, `CANCELLED_DURATION_US`, `TIMED_OUT_DURATION_US`, `INTERRUPTED_DURATION_US` | Add elapsed microseconds by outcome. Divide by the matching outcome count for a mean. |
+| Seven `DURATION_*` bands | One count per first ending. Upper limits are 100, 250, 500, 1,000, 5,000 and 10,000 ms inclusive, then overflow. Sum each band across workers before finding percentile bounds. |
+| `EXPORT_SENT`, `EXPORT_FAILED`, `EXPORT_INTERRUPTED`, `EXPORT_BUSY`, `EXPORT_EMPTY`, `SCHEDULE_REJECTED` | Successful sends, exceptions, interrupted sends, overlaps, idle polls and refused task submissions. Call `recordScheduleRejection()` once when the executor refuses a flush. |
+| `SENT_OBSERVATIONS`, `DROPPED_OBSERVATIONS`, `MAX_BATCH_SIZE` | Sum counts handed off or discarded after uncertain delivery. Each start and each ending is one observation. Take the largest batch size. |
+| `EXPORT_DURATION_US`, `MAX_EXPORT_DURATION_US`, `MAX_PENDING_AGE_US` | Total and longest send time including failures, and longest wait from first pending observation to detachment. Use the maximum for both peaks. |
+
+For example, divide the sum of the two bands above 5 seconds by the sum of all seven bands
+to find the slow share. With no endings the share is unknown. Within a received window,
+absent counters mean zero. Absent duration fields mean no sample. A measured zero is retained.
+Use a monotonic clock for elapsed times. No clock reading leaves the process.
+
+The worker takes each window once. It includes the current open count in the next window's peak.
+Send results appear in the next nonempty batch. An idle poll never generates its own traffic.
+The final send result can remain local, and a dropped window leaves a gap. Use the lifetime
+view to inspect recent failures. Keep separate collectors for synthetic and live traffic.
 
 ## 6. Change the contract
 

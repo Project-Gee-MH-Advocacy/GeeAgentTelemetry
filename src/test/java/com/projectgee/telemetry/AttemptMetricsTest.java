@@ -29,6 +29,7 @@ public final class AttemptMetricsTest {
         concurrentEndings();
         exporterIsolation();
         interruptedExport();
+        ServiceMetricTest.run();
         System.out.println("GeeAgentTelemetry checks passed");
     }
 
@@ -121,6 +122,8 @@ public final class AttemptMetricsTest {
                 check(result(ready) ^ result(timeout), "expected exactly one winner");
             }
             check(metrics.snapshot().observed() == 50 && metrics.snapshot().started() == 50, "race counts");
+            check(metrics.serviceMetrics().get(ServiceMetric.CONFLICTING_ENDINGS) == 50, "one loser per race");
+            check(metrics.serviceMetrics().get(ServiceMetric.UNRESOLVED) == 0, "no double finish");
         } finally {
             pool.shutdownNow();
         }
@@ -144,8 +147,14 @@ public final class AttemptMetricsTest {
             check(result(pool.submit(() -> pending.finish(Outcome.READY))), "finish while exporting");
             release.countDown();
             check(result(first) == ExportResult.DROPPED, "failed batch");
-            check(metrics.exportTo(batch -> check(batch.counts().equals(Map.of(Observation.READY, 1L)),
-                    "do not replay start")) == ExportResult.SENT, "new counts survive");
+            check(metrics.exportServiceTo((batch, readings) -> {
+                check(batch.counts().equals(Map.of(Observation.READY, 1L)), "do not replay start");
+                check(readings.get(ServiceMetric.EXPORT_BUSY) == 1, "overlap measured");
+                check(readings.get(ServiceMetric.EXPORT_FAILED) == 1, "failed batch measured");
+                check(readings.get(ServiceMetric.DROPPED_OBSERVATIONS) == 1, "only detached start lost");
+                check(readings.get(ServiceMetric.UNRESOLVED) == 0, "finish while sending");
+                check(readings.get(ServiceMetric.PEAK_UNRESOLVED) == 1, "carry unresolved across batches");
+            }) == ExportResult.SENT, "new counts survive");
             check(metrics.snapshot().started() == 1 && metrics.snapshot().observed() == 1, "lifetime totals");
         } finally {
             release.countDown();
