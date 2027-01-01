@@ -111,26 +111,18 @@ public final class AttemptMetrics {
 
     private static final class Counts {
         private long started;
-        private long ready;
-        private long unavailable;
-        private long cancelled;
-        private long timedOut;
-        private long interrupted;
+        // Enum positions are private to this collector. Snapshots use named outcomes.
+        private final long[] endings = new long[Outcome.values().length];
         private long rephrased;
 
         private void finish(Outcome outcome) {
-            switch (outcome) {
-                case READY -> ready++;
-                case UNAVAILABLE -> unavailable++;
-                case CANCELLED -> cancelled++;
-                case TIMED_OUT -> timedOut++;
-                case INTERRUPTED -> interrupted++;
-            }
+            endings[outcome.ordinal()]++;
         }
 
         private Snapshot snapshot(Population population) {
-            return new Snapshot(population, started, ready, unavailable,
-                    cancelled, timedOut, interrupted, rephrased);
+            return new Snapshot(population, started, endings[Outcome.READY.ordinal()],
+                    endings[Outcome.UNAVAILABLE.ordinal()], endings[Outcome.CANCELLED.ordinal()],
+                    endings[Outcome.TIMED_OUT.ordinal()], endings[Outcome.INTERRUPTED.ordinal()], rephrased);
         }
     }
 
